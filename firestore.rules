@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Reusable Primitives ----
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(ownerId) {
+      return isVerifiedUser() && ownerId == request.auth.uid;
+    }
+
+    function isOrderOwnerAfter(orderId) {
+      return isVerifiedUser()
+        && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.ownerId == request.auth.uid;
+    }
+
+    function isOrderOwner(orderId) {
+      return isVerifiedUser()
+        && get(/databases/$(database)/documents/orders/$(orderId)).data.ownerId == request.auth.uid;
+    }
+
+    function statusMatchesProgress(status, progress) {
+      return (progress == 0 && status == 'encoded')
+        || (progress > 0 && progress < 100 && status == 'in_progress')
+        || (progress == 100 && status == 'done_ready');
+    }
+
+    // O(1) prefix + size guard avoids RE2 regex overhead on base64 image payloads
+    function isValidImageDataUrl(url, maxLen) {
+      return url is string
+        && url.size() >= 30
+        && url.size() <= maxLen
+        && (
+          url[0:23] == 'data:image/jpeg;base64,'
+          || url[0:23] == 'data:image/webp;base64,'
+          || url[0:22] == 'data:image/png;base64,'
+        );
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidOrder(data) {
+      return data.orderCode is string
+        && data.orderCode.size() >= 3
+        && data.orderCode.size() <= 32
+        && data.orderCode.matches('^[A-Za-z0-9\\-]+$')
+        && data.customerName is string
+        && data.customerName.size() >= 1
+        && data.customerName.size() <= 120
+        && data.orderDetails is string
+        && data.orderDetails.size() >= 1
+        && data.orderDetails.size() <= 2000
+        && data.dueDate is string
+        && data.dueDate.size() == 10
+        && data.dueDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.isPriority is bool
+        && data.progress is int
+        && data.progress >= 0
+        && data.progress <= 100
+        && data.status is string
+        && data.status in ['encoded', 'in_progress', 'done_ready']
+        && statusMatchesProgress(data.status, data.progress)
+        && data.progressNote is string
+        && data.progressNote.size() <= 500
+        && data.imageCount is int
+        && data.imageCount >= 0
+        && data.imageCount <= 5
+        && data.coverThumb is string
+        && (data.coverThumb == '' || isValidImageDataUrl(data.coverThumb, 45000))
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderImage(data, orderId) {
+      return data.orderId is string
+        && data.orderId == orderId
+        && isValidId(data.orderId)
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.slotIndex is int
+        && data.slotIndex >= 1
+        && data.slotIndex <= 5
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 120
+        && data.mimeType is string
+        && data.mimeType in ['image/jpeg', 'image/webp', 'image/png']
+        && isValidImageDataUrl(data.dataUrl, 450000)
+        && data.width is int
+        && data.width >= 1
+        && data.width <= 4096
+        && data.height is int
+        && data.height >= 1
+        && data.height <= 4096
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOrderUpdate(data, orderId) {
+      return data.orderId is string
+        && data.orderId == orderId
+        && isValidId(data.orderId)
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.progress is int
+        && data.progress >= 0
+        && data.progress <= 100
+        && data.status is string
+        && data.status in ['encoded', 'in_progress', 'done_ready']
+        && statusMatchesProgress(data.status, data.progress)
+        && data.note is string
+        && data.note.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    // ---- Orders Collection ----
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isOwner(existing().ownerId);
+      allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && incoming().keys().hasAll([
+          'orderCode', 'customerName', 'orderDetails', 'dueDate',
+          'isPriority', 'progress', 'status', 'progressNote',
+          'imageCount', 'coverThumb', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'orderCode', 'customerName', 'orderDetails', 'dueDate',
+          'isPriority', 'progress', 'status', 'progressNote',
+          'imageCount', 'coverThumb', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && isValidOrder(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().orderCode == existing().orderCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Toggle priority flag
+          incoming().diff(existing()).affectedKeys().hasOnly(['isPriority', 'updatedAt'])
+          // Action 2: Update progress percentage, status, and note
+          || incoming().diff(existing()).affectedKeys().hasOnly(['progress', 'status', 'progressNote', 'updatedAt'])
+          // Action 3: Full order edit including image summary metadata
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerName', 'orderDetails', 'dueDate', 'isPriority',
+            'progress', 'status', 'progressNote', 'imageCount', 'coverThumb', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(orderId) && isOwner(existing().ownerId);
+
+      // ---- Reference Images Subcollection (max 5 slots per order) ----
+      match /images/{imageId} {
+        allow get: if isValidId(orderId) && isValidId(imageId)
+          && isOwner(existing().ownerId)
+          && existing().orderId == orderId
+          && isOrderOwner(orderId);
+
+        allow list: if isVerifiedUser()
+          && existing().ownerId == request.auth.uid
+          && existing().orderId == orderId
+          && isOrderOwner(orderId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(orderId)
+          && isValidId(imageId)
+          && incoming().keys().hasAll([
+            'orderId', 'ownerId', 'slotIndex', 'fileName',
+            'mimeType', 'dataUrl', 'width', 'height', 'createdAt'
+          ])
+          && incoming().keys().hasOnly([
+            'orderId', 'ownerId', 'slotIndex', 'fileName',
+            'mimeType', 'dataUrl', 'width', 'height', 'createdAt'
+          ])
+          && isValidOrderImage(incoming(), orderId)
+          && incoming().createdAt == request.time
+          && isOrderOwnerAfter(orderId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(orderId)
+          && isValidId(imageId)
+          && isValidOrderImage(incoming(), orderId)
+          && existing().ownerId == request.auth.uid
+          && existing().orderId == orderId
+          && incoming().ownerId == existing().ownerId
+          && incoming().orderId == existing().orderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'slotIndex', 'fileName', 'mimeType', 'dataUrl', 'width', 'height'
+          ])
+          && isOrderOwner(orderId);
+
+        allow delete: if isValidId(orderId) && isValidId(imageId)
+          && isOwner(existing().ownerId)
+          && existing().orderId == orderId
+          && isOrderOwner(orderId);
+      }
+
+      // ---- Order Progress Update History Subcollection (append-only) ----
+      match /updates/{updateId} {
+        allow get: if isValidId(orderId) && isValidId(updateId)
+          && isOwner(existing().ownerId)
+          && existing().orderId == orderId
+          && isOrderOwner(orderId);
+
+        allow list: if isVerifiedUser()
+          && existing().ownerId == request.auth.uid
+          && existing().orderId == orderId
+          && isOrderOwner(orderId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(orderId)
+          && isValidId(updateId)
+          && incoming().keys().hasAll([
+            'orderId', 'ownerId', 'progress', 'status', 'note', 'createdAt'
+          ])
+          && incoming().keys().hasOnly([
+            'orderId', 'ownerId', 'progress', 'status', 'note', 'createdAt'
+          ])
+          && isValidOrderUpdate(incoming(), orderId)
+          && incoming().createdAt == request.time
+          && isOrderOwnerAfter(orderId);
+
+        allow update: if false;
+
+        allow delete: if isValidId(orderId) && isValidId(updateId)
+          && isOwner(existing().ownerId)
+          && existing().orderId == orderId
+          && isOrderOwner(orderId);
+      }
+    }
+  }
+}

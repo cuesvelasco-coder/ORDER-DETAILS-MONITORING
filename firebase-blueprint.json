@@ -1,0 +1,225 @@
+{
+  "entities": {
+    "Order": {
+      "title": "Order",
+      "description": "A customer order tracked in the Order Monitoring workspace.",
+      "type": "object",
+      "properties": {
+        "orderCode": {
+          "type": "string",
+          "description": "Unique human-readable order code (e.g., ORD-20261227-A1B2).",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Name of the customer who placed the order.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "orderDetails": {
+          "type": "string",
+          "description": "Full specifications, quantities, sizes, colors, and notes for the order.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "dueDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Target completion or shipping due date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "isPriority": {
+          "type": "boolean",
+          "description": "When true, the order is flagged as priority and appears in the Priority view."
+        },
+        "progress": {
+          "type": "integer",
+          "description": "Completion percentage from 0 to 100."
+        },
+        "status": {
+          "type": "string",
+          "description": "Derived workflow state synchronized with progress.",
+          "enum": ["encoded", "in_progress", "done_ready"]
+        },
+        "progressNote": {
+          "type": "string",
+          "description": "Latest concise status update note.",
+          "maxLength": 500
+        },
+        "imageCount": {
+          "type": "integer",
+          "description": "Number of attached reference images (0 to 5)."
+        },
+        "coverThumb": {
+          "type": "string",
+          "description": "Compact base64 JPEG thumbnail of the first reference photo for fast list rendering, or empty string.",
+          "maxLength": 45000
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the authenticated user who owns this order.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the order was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the order was last updated."
+        }
+      },
+      "required": [
+        "orderCode",
+        "customerName",
+        "orderDetails",
+        "dueDate",
+        "isPriority",
+        "progress",
+        "status",
+        "progressNote",
+        "imageCount",
+        "coverThumb",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderImage": {
+      "title": "OrderImage",
+      "description": "A compressed reference photo attached to an order (max 5 per order).",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "description": "Parent order document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the owner matching the parent order.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slotIndex": {
+          "type": "integer",
+          "description": "Position slot from 1 to 5."
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Sanitized original filename.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "Image MIME type.",
+          "enum": ["image/jpeg", "image/webp", "image/png"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "description": "Compressed image data URL strictly bounded below Firestore document limits.",
+          "minLength": 30,
+          "maxLength": 450000
+        },
+        "width": {
+          "type": "integer",
+          "description": "Image pixel width after resize."
+        },
+        "height": {
+          "type": "integer",
+          "description": "Image pixel height after resize."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when uploaded."
+        }
+      },
+      "required": [
+        "orderId",
+        "ownerId",
+        "slotIndex",
+        "fileName",
+        "mimeType",
+        "dataUrl",
+        "width",
+        "height",
+        "createdAt"
+      ]
+    },
+    "OrderUpdate": {
+      "title": "OrderUpdate",
+      "description": "Immutable progress log entry recording percentage and status updates for an order.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "description": "Parent order document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the owner matching the parent order.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "progress": {
+          "type": "integer",
+          "description": "Completion percentage (0 to 100) recorded in this update."
+        },
+        "status": {
+          "type": "string",
+          "description": "Derived workflow state at the time of update.",
+          "enum": ["encoded", "in_progress", "done_ready"]
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note describing the milestone or progress update.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the update was logged."
+        }
+      },
+      "required": [
+        "orderId",
+        "ownerId",
+        "progress",
+        "status",
+        "note",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Top-level collection of customer orders scoped by ownerId."
+    },
+    "/orders/{orderId}/images/{imageId}": {
+      "schema": { "$ref": "#/entities/OrderImage" },
+      "description": "Subcollection storing up to 5 compressed reference images per order."
+    },
+    "/orders/{orderId}/updates/{updateId}": {
+      "schema": { "$ref": "#/entities/OrderUpdate" },
+      "description": "Subcollection storing immutable progress update history entries per order."
+    }
+  }
+}

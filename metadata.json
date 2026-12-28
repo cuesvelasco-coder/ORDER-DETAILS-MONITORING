@@ -1,0 +1,6 @@
+{
+  "name": "Order Monitoring",
+  "description": "Order monitoring workspace with Encode, Summary, Priority, and Preview views for tracking customer orders, reference photos, due dates, and shipment readiness.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
