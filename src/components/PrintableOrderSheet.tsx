@@ -22,7 +22,7 @@ export function PrintableOrderSheet({ title, orders }: PrintableOrderSheetProps)
       <div className="flex items-center justify-between border-b-2 border-[#C9961A] pb-3 mb-4">
         <div className="flex items-center gap-3">
           <img
-            src="/assets/aistudio/3D_Transparent__3__89e45e74.png"
+            src="./assets/aistudio/3D_Transparent__3__89e45e74.png"
             alt="Velasco Cues logo"
             referrerPolicy="no-referrer"
             className="w-11 h-11 object-contain"

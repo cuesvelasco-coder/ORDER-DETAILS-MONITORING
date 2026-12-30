@@ -215,7 +215,7 @@ export default function App() {
             className="flex items-center gap-3 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A017] rounded-lg pr-1"
           >
             <img
-              src="/assets/aistudio/3D_Transparent__3__89e45e74.png"
+              src="./assets/aistudio/3D_Transparent__3__89e45e74.png"
               alt="Velasco Cues logo"
               referrerPolicy="no-referrer"
               className="w-11 h-11 object-contain scale-[1.2] shrink-0"

@@ -10,7 +10,7 @@ export function AuthGate() {
         <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
           <div className="flex items-center gap-3 shrink-0">
             <img
-              src="/assets/aistudio/3D_Transparent__3__89e45e74.png"
+              src="./assets/aistudio/3D_Transparent__3__89e45e74.png"
               alt="Velasco Cues logo"
               referrerPolicy="no-referrer"
               className="w-11 h-11 object-contain scale-[1.2] shrink-0"
@@ -37,7 +37,7 @@ export function AuthGate() {
           <div className="lg:col-span-7">
             <div className="flex items-center gap-3 mb-5">
               <img
-                src="/assets/aistudio/3D_Transparent__3__89e45e74.png"
+                src="./assets/aistudio/3D_Transparent__3__89e45e74.png"
                 alt="Velasco Cues"
                 referrerPolicy="no-referrer"
                 className="w-16 h-16 object-contain drop-shadow-sm shrink-0"

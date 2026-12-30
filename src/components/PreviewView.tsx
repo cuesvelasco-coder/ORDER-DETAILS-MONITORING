@@ -309,7 +309,7 @@ export function PreviewView({
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5 mb-3">
                   <img
-                    src="/assets/aistudio/3D_Transparent__3__89e45e74.png"
+                    src="./assets/aistudio/3D_Transparent__3__89e45e74.png"
                     alt="Velasco Cues logo"
                     referrerPolicy="no-referrer"
                     className="w-10 h-10 object-contain shrink-0"
