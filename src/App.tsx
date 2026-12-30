@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { LogOut, Loader2 } from 'lucide-react';
 import { AuthGate } from './components/AuthGate';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { EncodeView } from './components/EncodeView';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { PreviewView } from './components/PreviewView';
 import { PriorityView } from './components/PriorityView';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { SummaryView } from './components/SummaryView';
 import { useAuth } from './context/AuthContext';
+import { useOnlineStatus } from './hooks/usePWA';
 import { db, handleFirestoreError, OperationType } from './lib/firebase';
 import {
   deleteOrderWithChildren,
@@ -42,10 +45,21 @@ export default function App() {
   const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [listenerError, setListenerError] = useState<string | null>(null);
+  const isOnline = useOnlineStatus();
+  const wasOfflineRef = useRef(false);
 
   const notify = useCallback((message: string, tone: 'success' | 'error' = 'success') => {
     setToast({ message, tone });
   }, []);
+
+  useEffect(() => {
+    if (!isOnline) {
+      wasOfflineRef.current = true;
+    } else if (wasOfflineRef.current) {
+      wasOfflineRef.current = false;
+      notify('Back online — syncing saved changes.');
+    }
+  }, [isOnline, notify]);
 
   useEffect(() => {
     if (!toast) return;
@@ -263,15 +277,16 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Primary user action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Install & Sign out */}
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton />
             <button
               type="button"
               onClick={() => void signOutUser()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-zinc-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="w-4 h-4" />
-              <span>Sign out</span>
+              <span className="hidden sm:inline">Sign out</span>
             </button>
           </div>
         </div>
@@ -392,6 +407,8 @@ export default function App() {
           {toast.message}
         </div>
       )}
+
+      <OfflineIndicator />
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

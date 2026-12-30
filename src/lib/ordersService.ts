@@ -2,12 +2,16 @@ import {
   collection,
   doc,
   getDocs,
+  getDocsFromCache,
   limit,
   query,
   serverTimestamp,
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type Query,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { makeCoverThumbFromDataUrl } from './imageUtils';
@@ -32,6 +36,61 @@ function requireUid(): string {
 
 function clampString(val: string, maxLen: number): string {
   return val.trim().slice(0, maxLen);
+}
+
+/**
+ * When offline (or on very flaky connections), Firestore with persistentLocalCache
+ * persists writes immediately to IndexedDB and fires local onSnapshot listeners,
+ * but the returned Promise does not resolve until the server acknowledges it.
+ * This helper prevents buttons from hanging on "Saving..." while offline.
+ */
+async function commitOfflineAware(
+  writePromise: Promise<void>,
+  operationType: OperationType,
+  path: string,
+): Promise<boolean> {
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  if (isOffline) {
+    writePromise.catch((err) => {
+      console.error(`Queued offline write failed later (${operationType} ${path}):`, err);
+    });
+    return true;
+  }
+
+  let timeoutId: number | undefined;
+  const offlineRace = new Promise<'timeout'>((resolve) => {
+    timeoutId = window.setTimeout(() => resolve('timeout'), 4500);
+  });
+
+  try {
+    const outcome = await Promise.race([
+      writePromise.then(() => 'done' as const),
+      offlineRace,
+    ]);
+    if (outcome === 'timeout') {
+      writePromise.catch((err) => {
+        console.error(`Deferred write failed (${operationType} ${path}):`, err);
+      });
+      return true;
+    }
+    return false;
+  } catch (error) {
+    handleFirestoreError(error, operationType, path);
+  } finally {
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+  }
+}
+
+async function getDocsOfflineFirst(q: Query<DocumentData>): Promise<QuerySnapshot<DocumentData>> {
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  if (isOffline) {
+    return getDocsFromCache(q);
+  }
+  try {
+    return await getDocs(q);
+  } catch {
+    return getDocsFromCache(q);
+  }
 }
 
 export function validateOrderInput(input: OrderFormInput): string | null {
@@ -126,12 +185,8 @@ export async function createOrder(input: OrderFormInput): Promise<string> {
     createdAt: serverTimestamp(),
   });
 
-  try {
-    await batch.commit();
-    return orderId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `orders/${orderId}`);
-  }
+  await commitOfflineAware(batch.commit(), OperationType.CREATE, `orders/${orderId}`);
+  return orderId;
 }
 
 export async function updateOrder(
@@ -217,16 +272,16 @@ export async function updateOrder(
       ownerId: uid,
       progress,
       status,
-      note: cleanNote || (progress === 100 ? 'Marked done and ready to ship.' : `Progress updated to ${progress}%.`),
+      note:
+        cleanNote ||
+        (progress === 100
+          ? 'Marked done and ready to ship.'
+          : `Progress updated to ${progress}%.`),
       createdAt: serverTimestamp(),
     });
   }
 
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
-  }
+  await commitOfflineAware(batch.commit(), OperationType.UPDATE, `orders/${orderId}`);
 }
 
 export async function toggleOrderPriority(
@@ -234,14 +289,14 @@ export async function toggleOrderPriority(
   nextPriority: boolean,
 ): Promise<void> {
   requireUid();
-  try {
-    await updateDoc(doc(db, 'orders', orderId), {
+  await commitOfflineAware(
+    updateDoc(doc(db, 'orders', orderId), {
       isPriority: Boolean(nextPriority),
       updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
-  }
+    }),
+    OperationType.UPDATE,
+    `orders/${orderId}`,
+  );
 }
 
 export async function updateOrderProgress(
@@ -276,11 +331,7 @@ export async function updateOrderProgress(
     createdAt: serverTimestamp(),
   });
 
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
-  }
+  await commitOfflineAware(batch.commit(), OperationType.UPDATE, `orders/${orderId}`);
 }
 
 export async function fetchOrderImages(orderId: string): Promise<OrderImageRecord[]> {
@@ -293,7 +344,7 @@ export async function fetchOrderImages(orderId: string): Promise<OrderImageRecor
       where('orderId', '==', orderId),
       limit(BLUEPRINT_LIMITS.MAX_IMAGES),
     );
-    const snap = await getDocs(q);
+    const snap = await getDocsOfflineFirst(q);
     return snap.docs
       .map((d) => ({
         id: d.id,
@@ -315,7 +366,7 @@ export async function fetchOrderUpdates(orderId: string): Promise<OrderUpdateRec
       where('orderId', '==', orderId),
       limit(50),
     );
-    const snap = await getDocs(q);
+    const snap = await getDocsOfflineFirst(q);
     return snap.docs
       .map((d) => ({
         id: d.id,
@@ -336,7 +387,7 @@ export async function deleteOrderWithChildren(orderId: string): Promise<void> {
   const path = `orders/${orderId}`;
   try {
     const [imgSnap, updSnap] = await Promise.all([
-      getDocs(
+      getDocsOfflineFirst(
         query(
           collection(db, 'orders', orderId, 'images'),
           where('ownerId', '==', uid),
@@ -344,7 +395,7 @@ export async function deleteOrderWithChildren(orderId: string): Promise<void> {
           limit(10),
         ),
       ),
-      getDocs(
+      getDocsOfflineFirst(
         query(
           collection(db, 'orders', orderId, 'updates'),
           where('ownerId', '==', uid),
@@ -358,7 +409,7 @@ export async function deleteOrderWithChildren(orderId: string): Promise<void> {
     imgSnap.forEach((d) => batch.delete(d.ref));
     updSnap.forEach((d) => batch.delete(d.ref));
     batch.delete(doc(db, 'orders', orderId));
-    await batch.commit();
+    await commitOfflineAware(batch.commit(), OperationType.DELETE, path);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

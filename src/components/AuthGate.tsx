@@ -1,5 +1,6 @@
 import { ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export function AuthGate() {
   const { signInWithGoogle, signingIn, authError } = useAuth();
@@ -19,7 +20,8 @@ export function AuthGate() {
               Order Monitoring
             </span>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton />
             <button
               type="button"
               onClick={() => void signInWithGoogle()}

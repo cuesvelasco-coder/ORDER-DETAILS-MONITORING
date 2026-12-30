@@ -114,6 +114,10 @@ export function SendSheetModal({
   if (!open) return null;
 
   const handleConfirmSend = async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setError('You are currently offline. Connect to the internet to send to Google Sheets, or click Print Table Instead.');
+      return;
+    }
     if (targetOrders.length === 0) {
       setError('There are no orders in the selected list to send.');
       return;
